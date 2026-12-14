@@ -10,10 +10,10 @@
   var headings = links.map(function (a) {
     return document.getElementById(decodeURIComponent(a.hash.slice(1)));
   });
-  var narrow = window.matchMedia('(max-width: 900px)');
-  function sizeTOC() { if (toc) toc.open = !narrow.matches; }
+  var wideScreen = window.matchMedia('(min-width: 1600px)');
+  function sizeTOC() { if (toc) toc.open = wideScreen.matches; }
   sizeTOC();
-  narrow.addEventListener('change', sizeTOC);
+  wideScreen.addEventListener('change', sizeTOC);
 
   body.querySelectorAll('pre').forEach(function (pre, index) {
     var wrap = document.createElement('div');

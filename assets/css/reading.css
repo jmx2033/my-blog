@@ -25,6 +25,7 @@
 .code-block {
   position: relative;
   margin: 1.5em 0;
+  padding-top: 40px;
 }
 
 .code-block pre {
@@ -32,7 +33,7 @@
   margin: 0;
   overflow: auto;
   overscroll-behavior-x: contain;
-  padding: 18px 104px 18px 20px;
+  padding: 18px 20px;
   scrollbar-color: rgba(44, 62, 80, 0.35) transparent;
   tab-size: 2;
 }
@@ -46,15 +47,15 @@
 .code-copy {
   position: absolute;
   z-index: 1;
-  top: 8px;
-  right: 8px;
-  min-height: 44px;
-  padding: 0 12px;
+  top: 4px;
+  right: 0;
+  min-height: 32px;
+  padding: 0 9px;
   color: var(--ink-soft);
-  font: 0.78rem var(--sans);
+  font: 0.7rem var(--sans);
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -117,7 +118,7 @@
 
 @media (max-width: 640px) {
   .article-toc { margin-bottom: 30px; padding: 10px 14px; }
-  .code-block pre { padding: 60px 14px 16px; }
+  .code-block pre { padding: 16px 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -159,4 +160,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "sidebar"; }
+}
+
+@media (min-width: 1600px) {
+  .layout-article .article-toc {
+    position: fixed;
+    z-index: 20;
+    top: calc(var(--navbar-h) + 24px);
+    left: calc(50% + 584px);
+    width: min(240px, calc(50vw - 600px));
+    max-height: min(62vh, calc(100vh - var(--navbar-h) - 48px));
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
