@@ -1,0 +1,91 @@
+// Run against the exact script referenced by a clean Hugo build, without network or a browser profile.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const root = process.argv[2] || 'public';
+const read = file => readFileSync(path.join(root, file), 'utf8');
+const html = read('index.html');
+const data = [...html.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/gi)].find(m => m[1].includes('__PLAYLIST__'))[1];
+const source = read(html.match(/<script [^>]*src=["']?\/(js\/[^"' >]+\.js)/i)[1]);
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function element(values = {}) {
+  const handlers = {};
+  return Object.assign({
+    style: {setProperty() {}}, dataset: {}, classList: {add() {}, remove() {}, toggle() {}},
+    querySelectorAll: () => [], querySelector: () => null,
+    addEventListener(k, f) { (handlers[k] ||= new Set()).add(f); },
+    removeEventListener(k, f) { handlers[k]?.delete(f); },
+    fire(k, event = {}) { handlers[k]?.forEach(fn => fn({target: this, preventDefault() {}, ...event})); },
+    setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; },
+    removeAttribute(k) { delete this[k]; }, hasAttribute(k) { return k in this; },
+    contains(t) { return t === this; }, focus() { this.focused = true; },
+    getBoundingClientRect() { return {width: 44, height: 44, left: parseInt(this.style.left) || 60, top: 100}; }
+  }, values);
+}
+
+function page({blocked, reduce, refusePlay} = {}) {
+  const idle = [], requests = [];
+  const play = element(), next = element(), announce = element({dataset: {closable: 'true'}});
+  const video = element({querySelectorAll: () => [element({'data-src':'/test.mp4'})], load() { this.loaded = true; },
+    play() { this.paused = false; return Promise.resolve(); }, pause() { this.paused = true; }});
+  const ids = {displayBall: element(), displayPanel: element({hidden: ''}), navSearchBtn: element(),
+    searchInput: element({value: ''}), searchResults: element(), searchPanel: element({hidden: ''}),
+    gbName: element({value:'user'}), gbMessage: element({value:'one'}), gbSubmit: element(), gbHint: element(),
+    guestbookForm: element({'data-key':'stub', reset() { ids.gbMessage.value = ''; }})};
+  const document = element({readyState:'complete', documentElement: element(), hidden:false,
+    getElementById: id => ids[id] || null,
+    querySelector: s => ({'.announce-card':announce, 'video.bg-video':video}[s] || null),
+    querySelectorAll: s => s === '[data-role="play"]' ? [play] : s === '[data-role="next"]' ? [next] : []});
+  const window = element({innerWidth:390, innerHeight:844, requestIdleCallback: f => idle.push(f),
+    matchMedia: () => element({matches:!!reduce}), requestAnimationFrame: f => idle.push(f)});
+  const audio = element({paused:true, plays:0, play() {
+    this.plays++;
+    if (refusePlay && this.plays === 1) return Promise.reject(new Error('gesture required'));
+    this.paused = false; return Promise.resolve();
+  }, pause() { this.paused = true; }});
+  const localStorage = {getItem(k) { if (blocked) throw new Error('storage denied');
+    return k === 'hb_widget_pos' ? JSON.stringify({ball:{l:1200,t:100}}) : null; },
+    setItem() { if (blocked) throw new Error('storage denied'); }};
+  const fetch = async (url, opts) => { requests.push({url, body:opts?.body}); return {ok:true, json:async () => ({success:true})}; };
+  const context = vm.createContext({window, document, navigator:{}, localStorage, sessionStorage:localStorage,
+    Audio:function () { return audio; }, fetch, location:{href:'mock'}, setTimeout, clearTimeout, AbortController, console});
+  vm.runInContext(data, context);
+  vm.runInContext(source, context, {timeout:1500});
+  return {ids, audio, play, next, document, window, video, requests, flush: () => idle.splice(0).forEach(f => f())};
+}
+
+test('blocked storage still initializes search', () => {
+  const {ids} = page({blocked:true}); ids.navSearchBtn.fire('click');
+  assert.equal(ids.searchPanel.hasAttribute('hidden'), false);
+});
+test('success preserves edits made while sending, then clears unchanged drafts', async () => {
+  const {ids, requests} = page(); ids.guestbookForm.fire('submit'); ids.gbMessage.value = 'two';
+  await tick(); assert.equal(JSON.parse(requests[0].body).message, 'one'); assert.equal(ids.gbMessage.value, 'two');
+  ids.guestbookForm.fire('submit'); await tick(); assert.equal(ids.gbMessage.value, ''); assert.equal(ids.gbSubmit.disabled, false);
+});
+test('pausing or selecting a track before idle takes precedence', async () => {
+  const p = page(); p.play.fire('click'); await tick(); p.play.fire('click'); const song = p.audio.src;
+  p.flush(); await tick(); assert.equal(p.audio.paused, true); assert.equal(p.audio.src, song);
+  const q = page(); q.next.fire('click'); const chosen = q.audio.src; q.flush(); await tick();
+  assert.equal(q.audio.src, chosen); assert.equal(q.audio.plays, 1);
+});
+test('autoplay fallback stops listening after manual control', async () => {
+  const p = page({refusePlay:true}); p.flush(); await tick(); p.play.fire('click'); await tick(); p.play.fire('click');
+  p.document.fire('click'); await tick(); assert.equal(p.audio.paused, true);
+});
+test('restored settings control stays inside the viewport', () => {
+  const p = page(); const left = () => p.ids.displayBall.getBoundingClientRect().left;
+  assert.ok(left() <= 346); p.window.innerWidth = 320; p.window.fire('resize'); assert.ok(left() <= 276);
+});
+test('reduced motion skips video loading', () => {
+  const p = page({reduce:true}); p.flush(); assert.ok(!p.video.loaded);
+});
+test('opening search again preserves the visible query and Escape restores focus', async () => {
+  const {ids,document} = page(); ids.navSearchBtn.fire('click'); ids.searchInput.value = 'no-such-article-98765';
+  ids.searchInput.fire('input'); await tick(); const first = ids.searchResults.innerHTML;
+  assert.match(first, /search-empty/); document.fire('keydown', {key:'Escape'}); ids.navSearchBtn.fire('click'); await tick();
+  assert.equal(ids.searchResults.innerHTML, first); assert.equal(ids.navSearchBtn.focused, true);
+});

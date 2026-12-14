@@ -51,14 +51,16 @@
     启动很晚。这里提前 preload，并按屏宽挑窄版（手机上只下 73KB 那张）。
     封面图不存在时 preload 只是白跑一次请求，不影响其它页面。
   */}}
+  {{ $narrowMap := dict
+       "/images/bg1.webp" "/images/bg1-m.webp"
+       "/images/bg3.webp" "/images/bg3-m.webp"
+       "/images/bg6.webp" "/images/bg6-m.webp" }}
+  {{ $cover := site.Params.cover | default dict }}
+  {{ $coverImg := $cover.image | default "/images/bg3.webp" }}
+  {{ $coverNarrow := index $narrowMap $coverImg | default $coverImg }}
   {{ if .IsHome }}
-    {{ $coverImg := (site.Params.cover.image | default "/images/bg3.webp") }}
-    {{ $narrow := index (dict
-         "/images/bg6.webp" "/images/bg6-m.webp"
-         "/images/bg1.webp" "/images/bg1-m.webp"
-         "/images/bg3.webp" "/images/bg3-m.webp") $coverImg | default $coverImg }}
     <link rel="preload" as="image" href="{{ $coverImg | relURL }}" media="(min-width: 769px)" fetchpriority="high">
-    <link rel="preload" as="image" href="{{ $narrow | relURL }}" media="(max-width: 768px)" fetchpriority="high">
+    <link rel="preload" as="image" href="{{ $coverNarrow | relURL }}" media="(max-width: 768px)" fetchpriority="high">
   {{ end }}
 
   <!-- 显示设置（字体/字号/色相/卡片透明度）提前恢复，避免闪动 -->
@@ -114,12 +116,6 @@
 {{ $bgURL := $bg }}
 {{ if not (hasPrefix $bg "/") }}{{ $bgURL = printf "/images/%s" $bg }}{{ end }}
 {{ $isVideo := in (slice ".mp4" ".webm" ".mov" ".m4v") (lower (path.Ext $bg)) }}
-{{/* 窄屏变体：只有单独出过 -m 版本的图才切换，其余（bg4.jpg、视频页、未来新增图）沿用原图。
-     登记表驱动，新增变体只要往 dict 里加一行。 */}}
-{{ $narrowMap := dict
-     "/images/bg1.webp" "/images/bg1-m.webp"
-     "/images/bg3.webp" "/images/bg3-m.webp"
-     "/images/bg6.webp" "/images/bg6-m.webp" }}
 {{ $bgNarrow := index $narrowMap $bgURL | default $bgURL }}
 <body{{ if $isVideo }} class="has-video-bg"{{ end }}>
   <!-- 全屏固定背景：图片或视频（动态壁纸） -->
@@ -145,10 +141,9 @@
   <div class="bg-overlay" aria-hidden="true"></div>
 
   {{/* 首页专属：信笺封面（配置驱动：hugo.toml 的 [params.cover]） */}}
-  {{ $cover := site.Params.cover | default dict }}
   {{ if .IsHome }}
   <section class="site-cover" id="siteCover" aria-label="封面">
-    <div class="site-cover-bg" style="background-image: url('{{ ($cover.image | default "/images/bg3.webp") | relURL }}')" aria-hidden="true"></div>
+    <div class="site-cover-bg" style="--bg-wide:url('{{ $coverImg | relURL }}');--bg-narrow:url('{{ $coverNarrow | relURL }}')" aria-hidden="true"></div>
     <div class="site-cover-mask" aria-hidden="true"></div>
     <div class="site-cover-letter">
       <p class="cover-letterhead">{{ $cover.letterhead | default "夏日来信" }}</p>

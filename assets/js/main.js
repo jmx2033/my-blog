@@ -2,6 +2,15 @@
 (function () {
   'use strict';
 
+  function readStorage(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function writeStorage(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* 当前页仍可操作 */ }
+  }
+  var motion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+  function scrollBehavior() { return motion && motion.matches ? 'instant' : 'smooth'; }
+
   /* ================= 动态壁纸：延后到首屏之后再加载 =================
      Cloudflare Pages 不给静态文件返回 206（实测 Range 命中也是整个 200），
      所以 3.5MB 的首页雪景视频没法「边下边播」，只能整包下完才开播。
@@ -10,7 +19,7 @@
      JS 关闭时视频不加载，露出 .bg-video 的兜底天色，不露白也不报错。 */
   function startBgVideo() {
     var video = document.querySelector('video.bg-video');
-    if (!video || video.dataset.started) return;
+    if (!video || video.dataset.started || (motion && motion.matches)) return;
     video.dataset.started = '1';
     var sources = video.querySelectorAll('source[data-src]');
     Array.prototype.forEach.call(sources, function (s) {
@@ -38,12 +47,12 @@
   var announce = document.querySelector('.announce-card');
   if (announce && announce.dataset.closable === 'true') {
     var ANN_KEY = 'hb_announce_closed';
-    if (localStorage.getItem(ANN_KEY) === '1') announce.style.display = 'none';
+    if (readStorage(ANN_KEY) === '1') announce.style.display = 'none';
     var closeBtn = announce.querySelector('.announce-close');
     if (closeBtn) {
       closeBtn.addEventListener('click', function () {
         announce.style.display = 'none';
-        localStorage.setItem(ANN_KEY, '1');
+        writeStorage(ANN_KEY, '1');
       });
     }
   }
@@ -89,7 +98,7 @@
       var open = searchPanel.hasAttribute('hidden');
       if (open) {
         searchPanel.removeAttribute('hidden');
-        renderResults('');
+        renderResults(searchInput.value);
         searchInput.focus();
       } else {
         searchPanel.setAttribute('hidden', '');
@@ -103,7 +112,10 @@
       }
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') searchPanel.setAttribute('hidden', '');
+      if (e.key === 'Escape' && !searchPanel.hasAttribute('hidden')) {
+        searchPanel.setAttribute('hidden', '');
+        searchBtn.focus();
+      }
     });
   }
 
@@ -111,7 +123,7 @@
   var DS_KEY = 'hb_display_settings';
   var DEFAULTS = { fontFamily: 'serif', fontSize: 20, hue: 6, glassAlpha: 0.5 };
   var ds = Object.assign({}, DEFAULTS);
-  try { Object.assign(ds, JSON.parse(localStorage.getItem(DS_KEY) || '{}')); } catch (e) { }
+  try { Object.assign(ds, JSON.parse(readStorage(DS_KEY) || '{}')); } catch (e) { }
 
   /* 字体映射：衬线（Noto Serif SC）/ 无衬线（Noto Sans SC）/ 楷体 / 黑体 */
   var FONT_MAP = {
@@ -154,7 +166,7 @@
   }
 
   function saveSettings() {
-    localStorage.setItem(DS_KEY, JSON.stringify(ds));
+    writeStorage(DS_KEY, JSON.stringify(ds));
   }
 
   if (ball && panel) {
@@ -227,10 +239,13 @@
 
     gbForm.addEventListener('submit', function (e) {
       e.preventDefault();
-      var msg = gbMessage ? gbMessage.value.trim() : '';
+      if (!gbMessage || (gbSubmit && gbSubmit.disabled)) return;
+      var draft = gbMessage.value;
+      var nickname = gbName && gbName.value;
+      var msg = draft.trim();
       if (!msg) return;
       if (gbBot && gbBot.value) return;          /* 蜜罐：被填了就是机器人 */
-      var name = (gbName && gbName.value.trim()) || '旅人';
+      var name = (nickname && nickname.trim()) || '旅人';
 
       /* 没配 access key：退化成唤起访客的邮件客户端 */
       if (!gbKey) {
@@ -246,7 +261,10 @@
 
       gbBusy(true);
       gbSay('寄出中…');
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, 15000);
       fetch('https://api.web3forms.com/submit', {
+        signal: controller.signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
@@ -261,14 +279,16 @@
         return r.json();
       }).then(function (res) {
         if (res && res.success) {
-          gbForm.reset();
+          if (gbMessage.value === draft) gbMessage.value = '';
+          if (gbName && gbName.value === nickname) gbName.value = '';
           gbSay('收到了，谢谢。', true);
         } else {
           gbSay('没寄出去，稍后再试' + (gbMail ? '，或直接发邮件到 ' + gbMail : ''));
         }
       }).catch(function () {
         gbSay('网络不通' + (gbMail ? '，可以直接发邮件到 ' + gbMail : ''));
-      }).then(function () {
+      }).finally(function () {
+        clearTimeout(timeout);
         gbBusy(false);
       });
     });
@@ -277,7 +297,7 @@
   /* ================= 悬浮组件拖拽：设置球 + 唱片（位置记忆） ================= */
   var POS_KEY = 'hb_widget_pos';
   var widgetPos = {};
-  try { widgetPos = JSON.parse(localStorage.getItem(POS_KEY) || '{}'); } catch (e) { }
+  try { widgetPos = JSON.parse(readStorage(POS_KEY) || '{}') || {}; } catch (e) { }
 
   /* 上次拖动过的位置在页面加载时恢复 */
   function restorePos(el, key) {
@@ -353,7 +373,7 @@
       if (dragging) {
         var rect = el.getBoundingClientRect();
         widgetPos[key] = { l: Math.round(rect.left), t: Math.round(rect.top) };
-        try { localStorage.setItem(POS_KEY, JSON.stringify(widgetPos)); } catch (e) { }
+        writeStorage(POS_KEY, JSON.stringify(widgetPos));
       }
       /* 未拖动时正常放行 click（切换面板） */
       pressing = false; holdReady = false; dragging = false;
@@ -368,26 +388,14 @@
   /* 设置球与它的面板是兄弟节点：拖动球时面板跟随保持相对位置 */
   var displayBall = document.getElementById('displayBall');
   var displayPanelEl = document.getElementById('displayPanel');
-  var panelDelta = 0; /* 面板顶部相对球顶部的固定偏移 */
-
   function syncLinked(el, key, L, T) {
     if (key === 'ball' && displayPanelEl) {
       displayPanelEl.style.left = L + 'px';
-      displayPanelEl.style.top = (T + panelDelta) + 'px';
+      displayPanelEl.style.top = (T + 56) + 'px';
       displayPanelEl.style.right = 'auto';
-    }
-  }
-
-  if (displayBall) {
-    /* 记录初始相对偏移，供拖动时面板跟随 */
-    var bRect = displayBall.getBoundingClientRect();
-    var pRect = displayPanelEl ? displayPanelEl.getBoundingClientRect() : null;
-    panelDelta = pRect ? (pRect.top - bRect.top) : 56;
-    /* 若球有记忆位置，面板同步偏移 */
-    if (widgetPos.ball && displayPanelEl) {
-      displayPanelEl.style.left = widgetPos.ball.l + 'px';
-      displayPanelEl.style.top = (widgetPos.ball.t + panelDelta) + 'px';
-      displayPanelEl.style.right = 'auto';
+      clampDisplayPanel();
+    } else if (key === 'vinyl') {
+      positionVinylPanel();
     }
   }
   makeDraggable(displayBall, 'ball');
@@ -413,21 +421,32 @@
   }
 
   var vinylWidget = document.getElementById('vinylWidget');
-  function clampVinyl() {
-    var fixed = clampInViewport(vinylWidget, 8);
-    if (fixed) {
-      widgetPos.vinyl = fixed;
-      try { localStorage.setItem(POS_KEY, JSON.stringify(widgetPos)); } catch (e) { }
-    }
+  function positionVinylPanel() {
+    if (!vinylPanel || vinylPanel.hasAttribute('hidden') || !vinylWidget) return;
+    var anchor = vinylWidget.getBoundingClientRect();
+    var width = vinylPanel.offsetWidth, height = vinylPanel.offsetHeight;
+    var left = Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8));
+    var above = anchor.top - height - 12;
+    var top = above >= 8 ? above : Math.max(8, Math.min(anchor.bottom + 12, window.innerHeight - height - 8));
+    vinylPanel.style.left = (left - anchor.left) + 'px';
+    vinylPanel.style.top = (top - anchor.top) + 'px';
+    vinylPanel.style.right = vinylPanel.style.bottom = 'auto';
   }
   function clampDisplayPanel() {
-    if (displayPanelEl && !displayPanelEl.hasAttribute('hidden')) {
-      clampInViewport(displayPanelEl, 8);
-    }
+    if (displayPanelEl && !displayPanelEl.hasAttribute('hidden')) clampInViewport(displayPanelEl, 8);
   }
-  /* 页面加载与窗口尺寸变化时兜底（记忆位置可能是在更大的窗口下保存的） */
-  clampVinyl();
-  window.addEventListener('resize', function () { clampVinyl(); clampDisplayPanel(); });
+  function fitWidgets() {
+    clampInViewport(displayBall, 8);
+    clampInViewport(vinylWidget, 8);
+    if (displayBall && widgetPos.ball) {
+      var r = displayBall.getBoundingClientRect();
+      syncLinked(displayBall, 'ball', r.left, r.top);
+    }
+    clampDisplayPanel();
+    positionVinylPanel();
+  }
+  fitWidgets();
+  window.addEventListener('resize', fitWidgets);
 
   /* ================= 首页入口：品牌回信笺封面 / 首页跳正文 / 下拉提示 =================
      以前的毛病：品牌和「首页」都指向 /，点了没区别，而且已经在首页往下滑之后
@@ -441,7 +460,7 @@
   var isHome = !!document.getElementById('siteCover');
 
   function smoothScrollY(top) {
-    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    window.scrollTo({ top: Math.max(0, top), behavior: scrollBehavior() });
   }
 
   if (isHome) {
@@ -458,7 +477,7 @@
       homeJump.addEventListener('click', function (e) {
         if (!heroEl) return;
         e.preventDefault();
-        heroEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        heroEl.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
       });
     }
 
@@ -466,7 +485,7 @@
     if (coverHint) {
       coverHint.addEventListener('click', function () {
         /* 封面之后直接就是正文（空白占位区已移除），落到 hero 比滚「一屏」准 */
-        if (heroEl) { heroEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        if (heroEl) { heroEl.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }); }
         else { smoothScrollY(window.innerHeight); }
       });
     }
@@ -489,10 +508,7 @@
      ★ 另外两个旋钮：
        from / to  → 总进度 0 和 1 对应的 hero 顶边高度（占屏幕高度的比例） */
   if (isHome && heroEl) {
-    var reduceMotion = !!(window.matchMedia
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-
-    if (!reduceMotion) {
+    if (!motion || !motion.matches) {
       /* ★ 观感开关：false = 整块丝滑（推荐）；true = 三段分层 */
       var HERO_SPLIT = false;
 
@@ -587,7 +603,7 @@
        想更缠绵 → 调大（如 0.9）；想更干脆 → 调小（如 0.45）。
        调完记得看一眼「首页 hero」里的 from：那是文案起步的高度，
        两组数字要首尾相接（封面淡透时文案刚好开始浮），不要叠在一起。 */
-  if (isHome) {
+  if (isHome && !(motion && motion.matches)) {
     var coverEl = document.getElementById('siteCover');
 
     if (coverEl) {
@@ -808,18 +824,44 @@
     if (autoplay) play();
   }
 
+  var playRequest = 0;
   function play() {
     if (!hasPlaylist) return hintMusicCard();
     warmPool();   /* 用户手势：封面必须立刻可用，不等 load / idle */
     if (current === -1) { loadTrack(0, true); return; }
-    var p = audio.play();
-    if (p) p.then(function () { isPlaying = true; updateAll(); })
-         .catch(function () { isPlaying = false; updateAll(); });
+    var request = ++playRequest;
+    function syncPlayback() {
+      if (request === playRequest) { isPlaying = !audio.paused; updateAll(); }
+    }
+    audio.play().then(syncPlayback, syncPlayback);
   }
 
-  function pause() { audio.pause(); isPlaying = false; updateAll(); }
+  function pause() { playRequest++; audio.pause(); isPlaying = false; updateAll(); }
 
+  var manualControl = false;
+  var gestures = ['click', 'keydown'];
+  function stopWaiting() {
+    gestures.forEach(function (g) { document.removeEventListener(g, retryPlayback); });
+    if (navMusicBtn) navMusicBtn.classList.remove('wants-play');
+    var hint = document.getElementById('vinylHint');
+    if (hint) hint.setAttribute('hidden', '');
+  }
+  function takeControl() {
+    manualControl = true;
+    stopWaiting();
+  }
+  function retryPlayback() {
+    if (manualControl) return;
+    warmPool();
+    audio.play().then(function () {
+      if (manualControl) return;
+      isPlaying = !audio.paused;
+      updateAll();
+      stopWaiting();
+    }).catch(function () { /* 等待下一次有效手势 */ });
+  }
   function togglePlay() {
+    takeControl();
     if (!hasPlaylist) return hintMusicCard();
     warmPool();   /* 同上：点播放/暂停时封面立即可用 */
     if (audio.paused) play(); else pause();
@@ -831,7 +873,7 @@
       card.classList.remove('music-hint');
       void card.offsetWidth;
       card.classList.add('music-hint');
-      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      card.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
     }
   }
 
@@ -840,7 +882,8 @@
   $$('[data-role="prev"]').forEach(function (b) {
     b.addEventListener('click', function () {
       if (!hasPlaylist) return;
-      warmPool();   /* 用户手势路径：封面立即取图 */
+      takeControl();
+      warmPool();
       shuffleBag = [];   /* 手动切歌后重新洗牌，避免随机时又撞回刚换掉的那首 */
       loadTrack(current - 1, true);
     });
@@ -848,6 +891,7 @@
   $$('[data-role="next"]').forEach(function (b) {
     b.addEventListener('click', function () {
       if (!hasPlaylist) return;
+      takeControl();
       warmPool();
       shuffleBag = [];
       loadTrack(current + 1, true);
@@ -898,8 +942,7 @@
       if (dragMoved) { dragMoved = false; return; } /* 拖动结束不触发面板 */
       if (vinylPanel) {
         var open = vinylPanel.hasAttribute('hidden');
-        /* 面板绝对定位悬浮于碟片上方，开/关不改变 widget 尺寸，无需钳制 */
-        if (open) vinylPanel.removeAttribute('hidden');
+        if (open) { vinylPanel.removeAttribute('hidden'); positionVinylPanel(); }
         else vinylPanel.setAttribute('hidden', '');
       }
     });
@@ -925,14 +968,13 @@
       navMusicBtn.setAttribute('aria-label', muted ? '取消静音' : '静音');
     }
   }
-  var savedMute = false;
-  try { savedMute = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) {}
+  var savedMute = readStorage(MUTE_KEY) === '1';
   applyMute(savedMute);
   if (navMusicBtn) {
     navMusicBtn.addEventListener('click', function () {
       var muted = !audio.muted;
       applyMute(muted);
-      try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) {}
+      writeStorage(MUTE_KEY, muted ? '1' : '0');
     });
   }
 
@@ -970,37 +1012,22 @@
        用户只要先动手（点播放/切歌/点页面），走的仍是带用户手势的路径，不受影响。 */
     var autoStarted = false;
     function tryAutoplay() {
-      if (autoStarted) return;
+      if (autoStarted || manualControl) return;
       autoStarted = true;
       loadTrack(startIndex, false);
       var ap = audio.play();
       if (!ap) return;
-      ap.then(function () { isPlaying = true; updateAll(); })
-        .catch(function () {
-          /* 浏览器拦截了首次有声自动播放（安全策略，无法绕过）。
-             挂起持续监听，任一手势都尝试播放，直到成功。
-             ⚠️ 真实情况：只有「点击 / 按键 / 手指触摸」算浏览器认可的用户手势（transient activation）。
-             滚轮事件 wheel 与 scroll 都【不算】——桌面端纯滚轮不可能启动有声播放，
-             这是 Chromium 的硬规则，任何网站都一样；因此 hint 文案引导用户点一下页面。 */
-          isPlaying = false; updateAll();
-          var navBtn = document.getElementById('navMusicBtn');
-          var hint = document.getElementById('vinylHint');
-          if (navBtn) navBtn.classList.add('wants-play');
-          if (hint) hint.removeAttribute('hidden');
-          var GESTURES = ['pointerdown', 'click', 'mousedown', 'keydown', 'wheel', 'touchstart', 'touchend'];
-          var startOnce = function () {
-            warmPool();   /* 「点一下页面音乐即起」：这时封面必须已经在，不等 load / idle */
-            var p2 = audio.play();
-            if (!p2) return;
-            p2.then(function () {
-              isPlaying = true; updateAll();
-              GESTURES.forEach(function (g) { document.removeEventListener(g, startOnce); });
-              if (navBtn) navBtn.classList.remove('wants-play');
-              if (hint) hint.setAttribute('hidden', '');
-            }).catch(function () { /* 仍未允许，保持监听等待下次交互 */ });
-          };
-          GESTURES.forEach(function (g) { document.addEventListener(g, startOnce, { passive: true }); });
-        });
+      ap.then(function () {
+        if (!manualControl) { isPlaying = !audio.paused; updateAll(); }
+      }).catch(function () {
+        if (manualControl) return;
+        isPlaying = false;
+        updateAll();
+        if (navMusicBtn) navMusicBtn.classList.add('wants-play');
+        var hint = document.getElementById('vinylHint');
+        if (hint) hint.removeAttribute('hidden');
+        gestures.forEach(function (g) { document.addEventListener(g, retryPlayback, { passive: true }); });
+      });
     }
 
     function scheduleAutoplay() {

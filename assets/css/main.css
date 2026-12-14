@@ -111,15 +111,15 @@ body.has-video-bg {
   to   { opacity: 1; }
 }
 
-/* 背景图双版本：内联样式只给 CSS 变量，宽屏用 --bg-wide，窄屏（≤768px）切 --bg-narrow。
-   兜底值必须写全（--bg-wide 缺失时退回 --bg-narrow，再退回 none），
-   避免变量缺失时变成「完全无背景」；无变量时仍由兜底色/遮罩托底。 */
-.bg-single {
+/* 背景与信笺封面共用宽窄变量；窄屏变体由模板映射并与预载保持一致。 */
+.bg-single,
+.site-cover-bg {
   background-image: var(--bg-wide, none);
 }
 
 @media (max-width: 768px) {
-  .bg-single { background-image: var(--bg-narrow, var(--bg-wide, none)); }
+  .bg-single,
+  .site-cover-bg { background-image: var(--bg-narrow, var(--bg-wide, none)); }
 }
 
 /* 轻薄遮罩：只压一层极淡蓝灰，让壁纸透出来 */
@@ -1790,6 +1790,10 @@ body.has-video-bg {
   z-index: 91;
   width: 240px;
   padding: 18px 20px;
+  max-height: calc(100vh - var(--navbar-h) - 104px);
+  max-height: calc(100dvh - var(--navbar-h) - 104px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dp-item {
@@ -1947,6 +1951,10 @@ body.has-video-bg {
   gap: 14px;
   width: 330px;
   max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 116px);
+  max-height: calc(100dvh - 116px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
   padding: 16px 18px;
 }
@@ -2141,7 +2149,9 @@ body.has-video-bg {
   .nav-action.wants-play,
   .site-cover-hint,
   .site-cover-hint .nav-icon,
-  .site-cover-quote {
+  .site-cover-letter,
+  .music-hint,
+  .vinyl-hint {
     animation: none;
   }
   .vinyl-disc.spinning {
