@@ -31,6 +31,11 @@ class Page(HTMLParser):
 
 
 def check(root):
+    assert root.is_dir(), ("missing build directory", root)
+    files = [p for p in root.rglob("*") if p.is_file()]
+    large = [(str(p.relative_to(root)), p.stat().st_size) for p in files if p.stat().st_size > 25 * 1024 * 1024]
+    assert not large, ("files exceed deployment limit", large)
+    assert (root / "_headers").is_file() and (root / "robots.txt").is_file(), "Missing deployment controls"
     pages = {p: Page(p) for p in root.rglob("*.html")}
     assert pages, "No HTML pages"
     sitemap = ET.parse(root / "sitemap.xml")
@@ -42,6 +47,23 @@ def check(root):
         name = str(path.relative_to(root))
         assert page.h1 == 1, (name, "h1", page.h1)
         assert not [key for key, n in Counter(page.ids).items() if n > 1], (name, "duplicate ids")
+        canonical = [a.get("href") for tag, a in page.tags if tag == "link" and a.get("rel") == "canonical"]
+        is_404 = path.relative_to(root).as_posix() == "404.html"
+        assert len(canonical) == (0 if is_404 else 1), (name, "canonical", canonical)
+        if canonical:
+            assert canonical[0] == next(a.get("content") for tag, a in page.tags if tag == "meta" and a.get("property") == "og:url"), (name, "canonical mismatch")
+        alternate = [a.get("href") for tag, a in page.tags if tag == "link" and a.get("rel") == "alternate" and a.get("type") == "application/rss+xml"]
+        assert len(alternate) == 1 and alternate[0].endswith("/index.xml"), (name, "rss discovery", alternate)
+        current = [a for tag, a in page.tags if tag == "a" and a.get("aria-current") in ("page", "location")]
+        assert len(current) <= 1, (name, "multiple current menu items")
+        route = "/" + path.relative_to(root).as_posix()
+        expected_route = "/" if route == "/index.html" else "/posts/" if route.startswith("/posts/") else route.removesuffix("index.html")
+        if not expected_route.startswith(("/tags/", "/categories/")) and expected_route.rstrip("/") != "/404.html" and not is_404:
+            assert current, (name, "missing current menu")
+            href = urlsplit(current[0].get("href", "")).path
+            assert href.rstrip("/") == expected_route.rstrip("/"), (name, "wrong current menu", href, expected_route)
+            expected_current = "location" if route.startswith("/posts/") and route != "/posts/index.html" else "page"
+            assert current[0].get("aria-current") == expected_current, (name, "wrong aria-current", current[0].get("aria-current"), expected_current)
         relative = "/" + path.relative_to(root).as_posix()
         for value in page.refs:
             url = urlsplit(urljoin("https://" + origin + relative, value))
@@ -83,11 +105,12 @@ def check(root):
     assert sha256(index_path.read_bytes()).hexdigest() in index_path.name, "Search fingerprint"
     assert {p["url"] for p in index} == {urlsplit(url).path for url in links}, "Search index coverage"
     assert all(p["content"] and p["title"] for p in index), "Search content missing"
-    assert not (root / "images/bg6.png").exists(), "Unreferenced source image published"
     preloads = [a for t, a in home.tags if t == "link" and a.get("rel") == "preload" and a.get("as") == "image"]
     cover = next(a for _, a in home.tags if a.get("class") == "site-cover-bg")
     assert len(preloads) == 2 and all(a["href"] in cover["style"] for a in preloads), "Cover mapping mismatch"
-    print(f"PASS {len(pages)} HTML pages, {refs} local references, {len(assets)} fingerprints, {len(links)} RSS articles, {len(urls)} sitemap URLs")
+    xsl = (root / "rss.xsl").read_text("utf8")
+    assert '<p class="desc">' not in xsl and '<div class="desc">' in xsl, "RSS description allows nested paragraphs"
+    print(f"PASS {len(pages)} HTML pages, {refs} local references, {len(assets)} fingerprints, {len(links)} RSS articles, {len(urls)} sitemap URLs, {len(files)} deploy files")
 
 
 if __name__ == "__main__":

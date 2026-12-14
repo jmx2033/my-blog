@@ -13,12 +13,16 @@
   {{ if not $desc }}{{ if .IsPage }}{{ with .Summary }}{{ $desc = . | plainify | truncate 150 }}{{ end }}{{ end }}{{ end }}
   {{ if not $desc }}{{ $desc = .Site.Params.description }}{{ end }}
   <meta name="description" content="{{ $desc }}">
+  {{ if ne .Kind "404" }}<link rel="canonical" href="{{ .Permalink }}">{{ end }}
+  {{ with site.Home.OutputFormats.Get "RSS" }}<link rel="alternate" type="application/rss+xml" title="{{ site.Title }}" href="{{ .Permalink }}">{{ end }}
   <meta property="og:type" content="{{ if .IsPage }}article{{ else }}website{{ end }}">
   <meta property="og:title" content="{{ if .IsHome }}{{ .Site.Title }}{{ else }}{{ .Title }} · {{ .Site.Title }}{{ end }}">
   <meta property="og:description" content="{{ $desc }}">
   <meta property="og:url" content="{{ .Permalink }}">
   <meta property="og:site_name" content="{{ .Site.Title }}">
-  <meta property="og:image" content="{{ with .Site.Params.profile.avatar }}{{ . | absURL }}{{ end }}">
+  {{ $socialImage := .Params.cover | default .Params.image | default site.Params.profile.avatar | default "/images/avatar.webp" }}
+  <meta property="og:image" content="{{ $socialImage | absURL }}">
+  <meta name="twitter:image" content="{{ $socialImage | absURL }}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="{{ with .Site.Params.profile.avatar }}{{ . | relURL }}{{ else }}/images/avatar.webp{{ end }}" type="image/webp">
 
@@ -220,7 +224,12 @@
                在首页则被 main.js 接管为平滑滚动（见「首页入口」模块） */}}
           {{ $href := .URL | relURL }}
           {{ if eq .Identifier "home" }}{{ $href = printf "%s#hero" $href }}{{ end }}
-          <a class="nav-link {{ if $page.IsMenuCurrent "main" . }}active{{ end }}" href="{{ $href }}"{{ if eq .Identifier "home" }} data-home-jump{{ end }}>
+          {{ $menuPath := .URL | relURL }}
+          {{ $currentPage := eq (strings.TrimSuffix "/" $page.RelPermalink) (strings.TrimSuffix "/" $menuPath) }}
+          {{ $currentLocation := and (eq .Identifier "posts") (eq $page.Section "posts") }}
+          {{ if eq .Identifier "home" }}{{ $currentPage = $page.IsHome }}{{ end }}
+          {{ $current := or $currentPage $currentLocation }}
+          <a class="nav-link {{ if $current }}active{{ end }}"{{ if $currentPage }} aria-current="page"{{ else if $currentLocation }} aria-current="location"{{ end }} href="{{ $href }}"{{ if eq .Identifier "home" }} data-home-jump{{ end }}>
             {{ with .Params.icon }}<svg class="nav-icon"><use href="#i-{{ . }}"/></svg>{{ end }}
             {{ .Name }}
           </a>
@@ -239,11 +248,7 @@
     </div>
 
     <!-- 搜索面板 -->
-    {{ $posts := slice }}
-  {{ range where site.RegularPages "Section" "posts" }}
-    {{ $posts = $posts | append (dict "title" .Title "subtitle" (.Params.subtitle | default "") "tags" (.Params.tags | default (slice)) "url" .RelPermalink "date" (.Date.Format "2006.01.02") "summary" (.Summary | plainify | truncate 120) "content" .Plain) }}
-  {{ end }}
-  {{ $searchIndex := resources.FromString "search/index.json" ($posts | jsonify) | fingerprint }}
+    {{ $searchIndex := partialCached "search-index.html" site.RegularPages }}
   <div id="searchPanel" data-index="{{ $searchIndex.RelPermalink }}" class="search-panel" hidden>
       <input id="searchInput" type="search" aria-label="搜索文章标题或内容" placeholder="搜索文章标题或内容……" autocomplete="off">
       <ul id="searchResults" class="search-results"></ul>

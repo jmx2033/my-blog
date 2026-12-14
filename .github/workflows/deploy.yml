@@ -32,15 +32,8 @@ jobs:
         # 本地 .hugo_build.lock 权限异常会让构建直接失败，CI 上一律 --noBuildLock 更稳。
         run: hugo --cleanDestinationDir --noBuildLock
 
-      - name: 检查有没有超过 25MB 的文件
-        run: |
-          big=$(find public -type f -size +25M)
-          if [ -n "$big" ]; then
-            echo "::error::以下文件超过 Cloudflare 的 25MB 单文件上限："
-            echo "$big"
-            exit 1
-          fi
-          echo "文件数：$(find public -type f | wc -l)"
+      - name: 检查生成页面、链接、资源与 SEO
+        run: python -I -B tests/site.py public
 
       - name: 检查关键产物（缓存头 / robots / 指纹资源）
         run: |

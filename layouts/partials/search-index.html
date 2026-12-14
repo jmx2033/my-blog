@@ -1,0 +1,5 @@
+{{- $posts := slice -}}
+{{- range where . "Section" "posts" -}}
+  {{- $posts = $posts | append (dict "title" .Title "subtitle" (.Params.subtitle | default "") "tags" (.Params.tags | default (slice)) "url" .RelPermalink "date" (.Date.Format "2006.01.02") "summary" (.Summary | plainify | truncate 120) "content" .Plain) -}}
+{{- end -}}
+{{- return (resources.FromString "search/index.json" ($posts | jsonify) | fingerprint) -}}

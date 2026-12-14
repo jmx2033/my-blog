@@ -64,7 +64,7 @@
               <time><xsl:value-of select="pubDate"/></time>
               <!-- disable-output-escaping：description 里是转义过的 HTML（&lt;p&gt;…），
                    关闭输出转义让它按真实段落渲染，而不是显示一堆 &lt;p&gt; 字符 -->
-              <p class="desc"><xsl:value-of select="description" disable-output-escaping="yes"/></p>
+              <div class="desc"><xsl:value-of select="description" disable-output-escaping="yes"/></div>
             </article>
           </xsl:for-each>
 
