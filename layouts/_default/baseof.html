@@ -43,7 +43,7 @@
     minify 只作用于产物，assets/ 里的注释原样保留（注释是这个站的主要维护材料）。
     去注释后 CSS 从 48KB 降到 38KB，gzip 后从 13KB 降到约 7KB。
   -->
-  {{ $css := resources.Get "css/main.css" | minify | fingerprint }}
+  {{ $css := slice (resources.Get "css/main.css") (resources.Get "css/reading.css") | resources.Concat "css/main.css" | minify | fingerprint }}
   <link rel="stylesheet" href="{{ $css.RelPermalink }}">
 
   {{/*
@@ -239,14 +239,17 @@
 
     <!-- 搜索面板 -->
     <div id="searchPanel" class="search-panel" hidden>
-      <input id="searchInput" type="search" placeholder="搜索文章标题或内容……" autocomplete="off">
+      <input id="searchInput" type="search" aria-label="搜索文章标题或内容" placeholder="搜索文章标题或内容……" autocomplete="off">
       <ul id="searchResults" class="search-results"></ul>
     </div>
   </nav>
 
   <!-- 主布局：左侧栏 + 右主列（Firefly/Fuwari 双栏结构） -->
   {{/* 首页：整体下移一屏，给信笺封面留出空间，下拉露出主页 */}}
-  <div class="layout{{ if .IsHome }} layout-below-cover{{ end }}">
+  <div class="layout{{ if .IsHome }} layout-below-cover{{ end }}{{ if and .IsPage (eq .Section "posts") }} layout-article{{ end }}">
+    <main class="site-main">
+      {{ block "main" . }}{{ end }}
+    </main>
     <aside class="sidebar">
       <!-- 个人资料卡片 -->
       <section class="profile-card glass fade-in-up">
@@ -319,9 +322,7 @@
             <p class="music-artist" data-role="artist">请将 MP3 放入 static/audio/</p>
           </div>
         </div>
-        <div class="music-progress" data-role="progress" role="progressbar">
-          <div class="music-progress-fill" data-role="fill"></div>
-        </div>
+        <input class="music-progress" type="range" min="0" max="100" step="0.1" value="0" data-role="progress" aria-label="播放进度" disabled>
         <div class="music-controls">
           <button data-role="prev" type="button" aria-label="上一首"><svg class="nav-icon"><use href="#i-prev"/></svg></button>
           <button data-role="play" type="button" class="music-play" aria-label="播放 / 暂停">
@@ -366,9 +367,7 @@
       </section>
     </aside>
 
-    <main class="site-main">
-      {{ block "main" . }}{{ end }}
-    </main>
+
   </div>
 
   <footer class="site-footer">
@@ -376,9 +375,9 @@
   </footer>
 
   <!-- 右侧悬浮 · 设置球（字体 / 字号 / 色相 / 卡片透明度） -->
-  <div class="display-ball" id="displayBall" role="button" tabindex="0" title="显示设置" aria-label="显示设置">
+  <button type="button" class="display-ball" id="displayBall" title="显示设置" aria-label="显示设置" aria-expanded="false" aria-controls="displayPanel">
     <svg class="nav-icon"><use href="#i-settings"/></svg>
-  </div>
+  </button>
   <div class="display-panel glass" id="displayPanel" hidden>
     <div class="side-card-head">
       <svg class="nav-icon side-card-icon"><use href="#i-settings"/></svg>
@@ -389,8 +388,8 @@
     </div>
 
     <div class="dp-item">
-      <label>字体</label>
-      <div class="dp-btns">
+      <span id="fontGroupLabel">字体</span>
+      <div class="dp-btns" role="group" aria-labelledby="fontGroupLabel">
         <button class="dp-btn" data-font="serif" type="button">衬线</button>
         <button class="dp-btn" data-font="sans" type="button">无衬线</button>
         <button class="dp-btn" data-font="kai" type="button">楷体</button>
@@ -398,15 +397,15 @@
       </div>
     </div>
     <div class="dp-item">
-      <label>字号 <span id="fontSizeVal">20</span>px</label>
+      <label for="fontSizeRange">字号 <span id="fontSizeVal">20</span>px</label>
       <input type="range" id="fontSizeRange" min="16" max="24" step="0.5" value="20">
     </div>
     <div class="dp-item">
-      <label>主题色相 <span id="hueVal">6</span>°</label>
+      <label for="hueRange">主题色相 <span id="hueVal">6</span>°</label>
       <input type="range" id="hueRange" min="0" max="360" step="1" value="6">
     </div>
     <div class="dp-item">
-      <label>卡片透明度 <span id="alphaVal">40</span>%</label>
+      <label for="alphaRange">卡片透明度 <span id="alphaVal">40</span>%</label>
       <input type="range" id="alphaRange" min="30" max="85" step="1" value="40">
     </div>
     <button class="dp-reset" id="displayReset" type="button">恢复默认</button>
@@ -421,7 +420,7 @@
       <div class="vinyl-info">
         <p class="vinyl-name" data-role="name">等待音频文件</p>
         <p class="vinyl-artist" data-role="artist">MP3 待接入</p>
-        <div class="vinyl-progress" data-role="progress"><div class="vinyl-progress-fill" data-role="fill"></div></div>
+        <input class="vinyl-progress" type="range" min="0" max="100" step="0.1" value="0" data-role="progress" aria-label="播放进度" disabled>
         <div class="vinyl-controls">
           <button data-role="prev" type="button" aria-label="上一首"><svg class="nav-icon"><use href="#i-prev"/></svg></button>
           <button data-role="play" type="button" aria-label="播放 / 暂停">
@@ -431,12 +430,12 @@
           <button data-role="next" type="button" aria-label="下一首"><svg class="nav-icon"><use href="#i-next"/></svg></button>
           <span class="vinyl-volume">
             <svg class="nav-icon"><use href="#i-volume"/></svg>
-            <input type="range" id="vinylVolume" min="0" max="1" step="0.05" value="0.7" title="音量">
+            <input type="range" id="vinylVolume" min="0" max="1" step="0.05" value="0.7" title="音量" aria-label="音量">
           </span>
         </div>
       </div>
     </div>
-    <button class="vinyl-disc" id="vinylDisc" type="button" title="音乐" aria-label="音乐">
+    <button class="vinyl-disc" id="vinylDisc" aria-expanded="false" aria-controls="vinylPanel" type="button" title="音乐" aria-label="音乐">
       <img data-role="cover" alt="" hidden>
       <span class="vinyl-label" data-role="fallback"><svg class="nav-icon"><use href="#i-music"/></svg></span>
       <span class="vinyl-center"></span>
@@ -475,7 +474,7 @@
     window.__IMAGES__ = {{ $pool | jsonify | safeJS }};
   </script>
   <!-- 交互脚本：content 指纹作版本号，JS 内容一变 URL 即变，彻底防缓存 -->
-  {{ $js := resources.Get "js/main.js" | minify | fingerprint }}
+  {{ $js := slice (resources.Get "js/main.js") (resources.Get "js/reading.js") | resources.Concat "js/main.js" | minify | fingerprint }}
   <script src="{{ $js.RelPermalink }}" defer></script>
 </body>
 </html>

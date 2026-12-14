@@ -174,6 +174,7 @@
     ball.addEventListener('click', function () {
       if (dragMoved) { dragMoved = false; return; } /* 拖动结束不触发面板 */
       var open = panel.hasAttribute('hidden');
+      ball.setAttribute('aria-expanded', String(open));
       if (open) {
         panel.removeAttribute('hidden');
         if (typeof clampDisplayPanel === 'function') clampDisplayPanel();
@@ -182,11 +183,17 @@
       }
     });
     var panelClose = document.getElementById('displayPanelClose');
-    if (panelClose) panelClose.addEventListener('click', function () { panel.setAttribute('hidden', ''); });
+    if (panelClose) panelClose.addEventListener('click', function () { panel.setAttribute('hidden', ''); ball.setAttribute('aria-expanded', 'false'); ball.focus(); });
     document.addEventListener('click', function (e) {
       if (!panel.hasAttribute('hidden') &&
           !panel.contains(e.target) && !ball.contains(e.target)) {
         panel.setAttribute('hidden', '');
+        ball.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !panel.hasAttribute('hidden')) {
+        panel.setAttribute('hidden', ''); ball.setAttribute('aria-expanded', 'false'); ball.focus();
       }
     });
     fontBtns.forEach(function (b) {
@@ -902,18 +909,28 @@
   /* timeupdate 每秒只触发约 4 次，进度条因此在视觉上一顿一顿。
      这里在播放期间用 rAF 补帧（只在真正播放时跑，暂停立刻停，不会长期占着） */
   var progressRafId = null;
+  function syncProgress() {
+    var duration = audio.duration;
+    var valid = Number.isFinite(duration) && duration > 0;
+    var value = valid ? Math.min(100, audio.currentTime / duration * 100) : 0;
+    function time(seconds) {
+      return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+    }
+    $$('[data-role="progress"]').forEach(function (bar) {
+      bar.disabled = !valid;
+      bar.value = value;
+      bar.style.setProperty('--progress', value + '%');
+      bar.setAttribute('aria-valuetext', valid ? time(audio.currentTime) + ' / ' + time(duration) : '等待音频加载');
+    });
+  }
   function paintProgress() {
     progressRafId = null;
     if (audio.paused || !audio.duration) return;
-    var pct = (audio.currentTime / audio.duration * 100) + '%';
-    $$('[data-role="fill"]').forEach(function (el) { el.style.width = pct; });
+    syncProgress();
     progressRafId = window.requestAnimationFrame(paintProgress);
   }
-  function syncProgress() {
-    if (!audio.duration) return;
-    var pct = (audio.currentTime / audio.duration * 100) + '%';
-    $$('[data-role="fill"]').forEach(function (el) { el.style.width = pct; });
-  }
+  audio.addEventListener('loadedmetadata', syncProgress);
+  audio.addEventListener('emptied', syncProgress);
   audio.addEventListener('timeupdate', syncProgress);
   audio.addEventListener('play', function () {
     if (progressRafId === null) progressRafId = window.requestAnimationFrame(paintProgress);
@@ -927,10 +944,10 @@
     loadTrack(drawRandomIndex(), true);
   });
   $$('[data-role="progress"]').forEach(function (bar) {
-    bar.addEventListener('click', function (e) {
-      if (!hasPlaylist || !audio.duration) return;
-      var rect = bar.getBoundingClientRect();
-      audio.currentTime = ((e.clientX - rect.left) / rect.width) * audio.duration;
+    bar.addEventListener('input', function () {
+      if (!hasPlaylist || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      audio.currentTime = Math.max(0, Math.min(100, Number(bar.value))) / 100 * audio.duration;
+      syncProgress();
     });
   });
 
@@ -942,6 +959,7 @@
       if (dragMoved) { dragMoved = false; return; } /* 拖动结束不触发面板 */
       if (vinylPanel) {
         var open = vinylPanel.hasAttribute('hidden');
+        disc.setAttribute('aria-expanded', String(open));
         if (open) { vinylPanel.removeAttribute('hidden'); positionVinylPanel(); }
         else vinylPanel.setAttribute('hidden', '');
       }

@@ -28,6 +28,7 @@ function element(values = {}) {
 
 function page({blocked, reduce, refusePlay} = {}) {
   const idle = [], requests = [];
+  const bars = [element({value:0}), element({value:0})];
   const play = element(), next = element(), announce = element({dataset: {closable: 'true'}});
   const video = element({querySelectorAll: () => [element({'data-src':'/test.mp4'})], load() { this.loaded = true; },
     play() { this.paused = false; return Promise.resolve(); }, pause() { this.paused = true; }});
@@ -38,7 +39,7 @@ function page({blocked, reduce, refusePlay} = {}) {
   const document = element({readyState:'complete', documentElement: element(), hidden:false,
     getElementById: id => ids[id] || null,
     querySelector: s => ({'.announce-card':announce, 'video.bg-video':video}[s] || null),
-    querySelectorAll: s => s === '[data-role="play"]' ? [play] : s === '[data-role="next"]' ? [next] : []});
+    querySelectorAll: s => s === '[data-role="play"]' ? [play] : s === '[data-role="next"]' ? [next] : s === '[data-role="progress"]' ? bars : []});
   const window = element({innerWidth:390, innerHeight:844, requestIdleCallback: f => idle.push(f),
     matchMedia: () => element({matches:!!reduce}), requestAnimationFrame: f => idle.push(f)});
   const audio = element({paused:true, plays:0, play() {
@@ -54,7 +55,7 @@ function page({blocked, reduce, refusePlay} = {}) {
     Audio:function () { return audio; }, fetch, location:{href:'mock'}, setTimeout, clearTimeout, AbortController, console});
   vm.runInContext(data, context);
   vm.runInContext(source, context, {timeout:1500});
-  return {ids, audio, play, next, document, window, video, requests, flush: () => idle.splice(0).forEach(f => f())};
+  return {ids, audio, bars, play, next, document, window, video, requests, flush: () => idle.splice(0).forEach(f => f())};
 }
 
 test('blocked storage still initializes search', () => {
@@ -88,4 +89,20 @@ test('opening search again preserves the visible query and Escape restores focus
   ids.searchInput.fire('input'); await tick(); const first = ids.searchResults.innerHTML;
   assert.match(first, /search-empty/); document.fire('keydown', {key:'Escape'}); ids.navSearchBtn.fire('click'); await tick();
   assert.equal(ids.searchResults.innerHTML, first); assert.equal(ids.navSearchBtn.focused, true);
+});
+
+test('keyboard range seeks and synchronizes both progress controls', () => {
+  const p = page(); p.audio.duration = 200; p.audio.currentTime = 0;
+  p.audio.fire('loadedmetadata'); assert.equal(p.bars[0].disabled, false);
+  p.bars[0].value = 25; p.bars[0].fire('input');
+  assert.equal(p.audio.currentTime, 50); assert.equal(p.bars[1].value, 25);
+  assert.equal(p.bars[1]['aria-valuetext'], '0:50 / 3:20');
+});
+test('settings Escape closes panel and returns focus', () => {
+  const p = page(); p.ids.displayBall.fire('click');
+  assert.equal(p.ids.displayBall['aria-expanded'], 'true');
+  p.document.fire('keydown', {key:'Escape'});
+  assert.equal(p.ids.displayPanel.hasAttribute('hidden'), true);
+  assert.equal(p.ids.displayBall['aria-expanded'], 'false');
+  assert.equal(p.ids.displayBall.focused, true);
 });

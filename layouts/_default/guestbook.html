@@ -8,11 +8,13 @@
   <form class="gb-form" id="guestbookForm"
         data-key="{{ site.Params.guestbook.key }}"
         data-email="{{ site.Params.guestbook.email }}">
+    <label for="gbName">昵称（选填）</label>
     <input type="text" id="gbName" placeholder="你的昵称（可留空，默认「旅人」）" maxlength="20" autocomplete="off">
+    <label for="gbMessage">留言</label>
     <textarea id="gbMessage" placeholder="写下你的留言……" rows="4" maxlength="500" required></textarea>
     <input type="text" id="gbBot" class="gb-bot" tabindex="-1" autocomplete="off" aria-hidden="true">
     <div class="gb-actions">
-      <span class="gb-hint" id="gbHint">留言会直接寄给站长，合适的话会贴在这里</span>
+      <span class="gb-hint" id="gbHint" role="status" aria-live="polite">留言会直接寄给站长，合适的话会贴在这里</span>
       <button type="submit" class="gb-submit" id="gbSubmit">留言</button>
     </div>
   </form>
