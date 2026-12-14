@@ -30,3 +30,7 @@
 
 # HTML 保持 Cloudflare 默认（max-age=0, must-revalidate + ETag）：
 # 文章随时可能更新，必须能立刻看到新内容；静态站回源校验本身很便宜。
+
+# 全文索引携带内容指纹。
+/search/*
+  Cache-Control: public, max-age=31536000, immutable

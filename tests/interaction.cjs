@@ -9,6 +9,8 @@ const read = file => readFileSync(path.join(root, file), 'utf8');
 const html = read('index.html');
 const data = [...html.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/gi)].find(m => m[1].includes('__PLAYLIST__'))[1];
 const source = read(html.match(/<script [^>]*src=["']?\/(js\/[^"' >]+\.js)/i)[1]);
+const searchURL = html.match(/data-index=["']?([^"' >]+)/)[1];
+const searchData = JSON.parse(read(searchURL.slice(1)));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function element(values = {}) {
@@ -26,17 +28,17 @@ function element(values = {}) {
   }, values);
 }
 
-function page({blocked, reduce, refusePlay} = {}) {
+function page({blocked, reduce, refusePlay, dataSaver, hidden, storedPause, searchFail} = {}) {
   const idle = [], requests = [];
   const bars = [element({value:0}), element({value:0})];
   const play = element(), next = element(), announce = element({dataset: {closable: 'true'}});
   const video = element({querySelectorAll: () => [element({'data-src':'/test.mp4'})], load() { this.loaded = true; },
     play() { this.paused = false; return Promise.resolve(); }, pause() { this.paused = true; }});
   const ids = {displayBall: element(), displayPanel: element({hidden: ''}), navSearchBtn: element(),
-    searchInput: element({value: ''}), searchResults: element(), searchPanel: element({hidden: ''}),
+    searchInput: element({value: ''}), searchResults: element(), searchPanel: element({hidden: '', 'data-index':searchURL}),
     gbName: element({value:'user'}), gbMessage: element({value:'one'}), gbSubmit: element(), gbHint: element(),
     guestbookForm: element({'data-key':'stub', reset() { ids.gbMessage.value = ''; }})};
-  const document = element({readyState:'complete', documentElement: element(), hidden:false,
+  const document = element({readyState:'complete', documentElement: element(), hidden:!!hidden,
     getElementById: id => ids[id] || null,
     querySelector: s => ({'.announce-card':announce, 'video.bg-video':video}[s] || null),
     querySelectorAll: s => s === '[data-role="play"]' ? [play] : s === '[data-role="next"]' ? [next] : s === '[data-role="progress"]' ? bars : []});
@@ -47,11 +49,12 @@ function page({blocked, reduce, refusePlay} = {}) {
     if (refusePlay && this.plays === 1) return Promise.reject(new Error('gesture required'));
     this.paused = false; return Promise.resolve();
   }, pause() { this.paused = true; }});
+  const storage = new Map(storedPause ? [['hb_music_paused', '1']] : []);
   const localStorage = {getItem(k) { if (blocked) throw new Error('storage denied');
-    return k === 'hb_widget_pos' ? JSON.stringify({ball:{l:1200,t:100}}) : null; },
-    setItem() { if (blocked) throw new Error('storage denied'); }};
-  const fetch = async (url, opts) => { requests.push({url, body:opts?.body}); return {ok:true, json:async () => ({success:true})}; };
-  const context = vm.createContext({window, document, navigator:{}, localStorage, sessionStorage:localStorage,
+    return storage.get(k) ?? (k === 'hb_widget_pos' ? JSON.stringify({ball:{l:1200,t:100}}) : null); },
+    setItem(k, value) { if (blocked) throw new Error('storage denied'); storage.set(k, value); }};
+  const fetch = async (url, opts) => { requests.push({url, body:opts?.body}); return {ok:!(searchFail && requests.length === 1), json:async () => url === searchURL ? searchData : ({success:true})}; };
+  const context = vm.createContext({window, document, navigator:{connection:element({saveData:!!dataSaver})}, localStorage, sessionStorage:localStorage,
     Audio:function () { return audio; }, fetch, location:{href:'mock'}, setTimeout, clearTimeout, AbortController, console});
   vm.runInContext(data, context);
   vm.runInContext(source, context, {timeout:1500});
@@ -105,4 +108,39 @@ test('settings Escape closes panel and returns focus', () => {
   assert.equal(p.ids.displayPanel.hasAttribute('hidden'), true);
   assert.equal(p.ids.displayBall['aria-expanded'], 'false');
   assert.equal(p.ids.displayBall.focused, true);
+});
+
+test('search index loads on demand once and includes full article content', async () => {
+  const p = page(); assert.equal(p.requests.length, 0);
+  p.ids.navSearchBtn.fire('click'); await tick();
+  for (const term of ['Cloudflare', 'Docker', 'Web3Forms']) {
+    p.ids.searchInput.value = term; p.ids.searchInput.fire('input'); await tick();
+    assert.ok(!p.ids.searchResults.innerHTML.includes('search-empty'), term);
+  }
+  p.ids.navSearchBtn.fire('click'); p.ids.navSearchBtn.fire('click'); await tick();
+  assert.equal(p.requests.filter(r => r.url === searchURL).length, 1);
+});
+
+test('data saver prevents automatic media requests but allows deliberate playback', async () => {
+  const p = page({dataSaver:true}); p.flush(); await tick();
+  assert.ok(!p.video.loaded); assert.ok(!p.audio.src); assert.equal(p.audio.plays, 0);
+  p.play.fire('click'); await tick(); assert.equal(p.audio.paused, false);
+});
+test('hidden pages defer video and autoplay, and background video pauses on hide', async () => {
+  const p = page({hidden:true}); p.flush(); await tick();
+  assert.ok(!p.video.loaded); assert.equal(p.audio.plays, 0);
+  p.document.hidden = false; p.document.fire('visibilitychange'); await tick();
+  assert.equal(p.video.loaded, true); assert.equal(p.video.paused, false);
+  p.document.hidden = true; p.document.fire('visibilitychange'); assert.equal(p.video.paused, true);
+});
+test('saved pause preference prevents autoplay until a deliberate play', async () => {
+  const p = page({storedPause:true}); p.flush(); await tick(); assert.equal(p.audio.plays, 0);
+  p.play.fire('click'); await tick(); assert.equal(p.audio.paused, false);
+});
+test('failed index requests can retry on reopen', async () => {
+  const p = page({searchFail:true}); p.ids.navSearchBtn.fire('click'); await tick();
+  assert.match(p.ids.searchResults.innerHTML, /搜索暂时不可用/);
+  p.ids.navSearchBtn.fire('click'); p.ids.navSearchBtn.fire('click'); await tick();
+  assert.ok(!p.ids.searchResults.innerHTML.includes('搜索暂时不可用'));
+  assert.equal(p.requests.length, 2);
 });

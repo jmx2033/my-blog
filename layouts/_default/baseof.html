@@ -132,7 +132,8 @@
       空闲期赋值。JS 被禁用时视频不会加载，底下留的是 .bg-video 的兜底天色
       （#a8c2d6，和主题同调的淡蓝），不会露白、也不会报错。
   */}}
-  <video class="bg-video" muted loop playsinline aria-hidden="true" preload="none" disablepictureinpicture>
+  {{ $poster := .Params.poster | default "/images/bg3-m.webp" }}
+  <video class="bg-video" poster="{{ $poster | relURL }}" muted loop playsinline aria-hidden="true" preload="none" disablepictureinpicture>
     <source data-src="{{ $bgURL | relURL }}" type="video/mp4">
   </video>
   {{ else }}
@@ -228,7 +229,7 @@
       </div>
 
       <div class="nav-actions">
-        <button id="navSearchBtn" class="nav-action" type="button" title="搜索" aria-label="搜索">
+        <button id="navSearchBtn" aria-expanded="false" aria-controls="searchPanel" class="nav-action" type="button" title="搜索" aria-label="搜索">
           <svg class="nav-icon"><use href="#i-search"/></svg>
         </button>
         <button id="navMusicBtn" class="nav-action" type="button" title="音乐" aria-label="音乐">
@@ -238,7 +239,12 @@
     </div>
 
     <!-- 搜索面板 -->
-    <div id="searchPanel" class="search-panel" hidden>
+    {{ $posts := slice }}
+  {{ range where site.RegularPages "Section" "posts" }}
+    {{ $posts = $posts | append (dict "title" .Title "subtitle" (.Params.subtitle | default "") "tags" (.Params.tags | default (slice)) "url" .RelPermalink "date" (.Date.Format "2006.01.02") "summary" (.Summary | plainify | truncate 120) "content" .Plain) }}
+  {{ end }}
+  {{ $searchIndex := resources.FromString "search/index.json" ($posts | jsonify) | fingerprint }}
+  <div id="searchPanel" data-index="{{ $searchIndex.RelPermalink }}" class="search-panel" hidden>
       <input id="searchInput" type="search" aria-label="搜索文章标题或内容" placeholder="搜索文章标题或内容……" autocomplete="off">
       <ul id="searchResults" class="search-results"></ul>
     </div>
@@ -446,16 +452,6 @@
   <!-- 点击复制邮箱后的提示气泡 -->
   <div class="copy-toast" id="copyToast" hidden>邮箱地址已复制到剪贴板</div>
 
-  <!-- 数据接口：文章索引（搜索用）与音乐播放列表 -->
-  {{/*
-    搜索索引只收 posts 栏目。
-    以前用 .Site.RegularPages，把「关于/友链/我的/留言/链接」这些功能页也扫了进去，
-    搜索框里会搜出一堆独立页面，而且首页列表也跟着混排 —— 两边口径必须一致。
-  */}}
-  {{ $posts := slice }}
-  {{ range where .Site.RegularPages "Section" "posts" }}
-    {{ $posts = $posts | append (dict "title" .Title "url" .RelPermalink "date" (.Date.Format "2006.01.02") "summary" (.Summary | plainify | truncate 80)) }}
-  {{ end }}
   {{/* 唱片封面随机图池：static/images/thumbs/ 里的缩略图（webp/jpg/png），模板扫描后注入给 JS。
        只扫 thumbs/ 是为了让「随机封面」不再顺带下载 200KB+ 的大图；
        头像不在这个目录里，所以不再需要单独排除它。
@@ -469,12 +465,11 @@
     {{ end }}
   {{ end }}
   <script>
-    window.__POSTS__ = {{ $posts | jsonify | safeJS }};
     window.__PLAYLIST__ = {{ (site.Params.music.playlist | default (slice)) | jsonify | safeJS }};
     window.__IMAGES__ = {{ $pool | jsonify | safeJS }};
   </script>
   <!-- 交互脚本：content 指纹作版本号，JS 内容一变 URL 即变，彻底防缓存 -->
-  {{ $js := slice (resources.Get "js/main.js") (resources.Get "js/reading.js") | resources.Concat "js/main.js" | minify | fingerprint }}
+  {{ $js := slice (resources.Get "js/main.js") (resources.Get "js/reading.js") (resources.Get "js/search.js") | resources.Concat "js/main.js" | minify | fingerprint }}
   <script src="{{ $js.RelPermalink }}" defer></script>
 </body>
 </html>

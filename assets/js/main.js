@@ -11,37 +11,37 @@
   var motion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
   function scrollBehavior() { return motion && motion.matches ? 'instant' : 'smooth'; }
 
-  /* ================= 动态壁纸：延后到首屏之后再加载 =================
-     Cloudflare Pages 不给静态文件返回 206（实测 Range 命中也是整个 200），
-     所以 3.5MB 的首页雪景视频没法「边下边播」，只能整包下完才开播。
-     那就绝不能让它挤进首屏关键路径 —— 模板里只写 data-src，这里在
-     window.load（再等一次空闲）之后才挂真正 src 并 play()。
-     JS 关闭时视频不加载，露出 .bg-video 的兜底天色，不露白也不报错。 */
-  function startBgVideo() {
-    var video = document.querySelector('video.bg-video');
-    if (!video || video.dataset.started || (motion && motion.matches)) return;
-    video.dataset.started = '1';
-    var sources = video.querySelectorAll('source[data-src]');
-    Array.prototype.forEach.call(sources, function (s) {
-      s.src = s.getAttribute('data-src');
-      s.removeAttribute('data-src');
-    });
-    if (!sources.length) return;
-    video.load();
-    /* 静音 + playsinline：多数浏览器允许无手势自动播放；
-       万一被拦，失败就失败，背景是 body 上的兜底色，不影响任何功能。 */
-    var p = video.play();
-    if (p && p.catch) p.catch(function () { /* 拦截或不支持时保持兜底色 */ });
+  var connection = navigator.connection;
+  function saveData() {
+    return !!(connection && (connection.saveData || /(^|-)2g$/.test(connection.effectiveType || '')));
+  }
+  var bgVideo = document.querySelector('video.bg-video');
+  function syncBgVideo() {
+    if (!bgVideo) return;
+    if (document.hidden || saveData() || (motion && motion.matches)) {
+      bgVideo.pause();
+      return;
+    }
+    if (!bgVideo.dataset.started) {
+      bgVideo.dataset.started = '1';
+      bgVideo.querySelectorAll('source[data-src]').forEach(function (source) {
+        source.src = source.getAttribute('data-src');
+        source.removeAttribute('data-src');
+      });
+      bgVideo.load();
+    }
+    var playback = bgVideo.play();
+    if (playback) playback.catch(function () { /* 保留静态海报 */ });
   }
   function scheduleBgVideo() {
-    if ('requestIdleCallback' in window) {
-      window.requestIdleCallback(startBgVideo, { timeout: 4000 });
-    } else {
-      setTimeout(startBgVideo, 1500);
-    }
+    if ('requestIdleCallback' in window) window.requestIdleCallback(syncBgVideo, { timeout: 4000 });
+    else setTimeout(syncBgVideo, 1500);
   }
   if (document.readyState === 'complete') scheduleBgVideo();
   else window.addEventListener('load', scheduleBgVideo);
+  document.addEventListener('visibilitychange', syncBgVideo);
+  if (motion) motion.addEventListener('change', syncBgVideo);
+  if (connection && connection.addEventListener) connection.addEventListener('change', syncBgVideo);
 
   /* ================= 公告卡片：可关闭并记住状态 ================= */
   var announce = document.querySelector('.announce-card');
@@ -55,68 +55,6 @@
         writeStorage(ANN_KEY, '1');
       });
     }
-  }
-
-  /* ================= 导航栏搜索 ================= */
-  var searchBtn = document.getElementById('navSearchBtn');
-  var searchPanel = document.getElementById('searchPanel');
-  var searchInput = document.getElementById('searchInput');
-  var searchResults = document.getElementById('searchResults');
-  var posts = window.__POSTS__ || [];
-
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-
-  function renderResults(query) {
-    query = (query || '').trim().toLowerCase();
-    var matched = query
-      ? posts.filter(function (p) {
-          return p.title.toLowerCase().indexOf(query) !== -1 ||
-                 (p.summary && p.summary.toLowerCase().indexOf(query) !== -1);
-        })
-      : posts.slice(0, 5);
-    if (!matched.length) {
-      searchResults.innerHTML = '<li class="search-empty">何も見つからない。没有找到相关内容。</li>';
-      return;
-    }
-    searchResults.innerHTML = matched.slice(0, 8).map(function (p) {
-      return '<li><a href="' + p.url + '">' +
-        '<span class="sr-title">' + escapeHtml(p.title) + '</span>' +
-        '<span class="sr-date">' + p.date + '</span>' +
-        (p.summary ? '<span class="sr-summary">' + escapeHtml(p.summary) + '</span>' : '') +
-        '</a></li>';
-    }).join('');
-  }
-
-  /* 搜索面板的输入框/结果列表任一缺失时整块停用：
-     以前只判了按钮和面板，若 input 改版后不在，点开搜索就会 TypeError 中断整个脚本 */
-  if (searchBtn && searchPanel && searchInput && searchResults) {
-    searchBtn.addEventListener('click', function () {
-      var open = searchPanel.hasAttribute('hidden');
-      if (open) {
-        searchPanel.removeAttribute('hidden');
-        renderResults(searchInput.value);
-        searchInput.focus();
-      } else {
-        searchPanel.setAttribute('hidden', '');
-      }
-    });
-    searchInput.addEventListener('input', function () { renderResults(searchInput.value); });
-    document.addEventListener('click', function (e) {
-      if (!searchPanel.hasAttribute('hidden') &&
-          !searchPanel.contains(e.target) && !searchBtn.contains(e.target)) {
-        searchPanel.setAttribute('hidden', '');
-      }
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !searchPanel.hasAttribute('hidden')) {
-        searchPanel.setAttribute('hidden', '');
-        searchBtn.focus();
-      }
-    });
   }
 
   /* ================= 显示设置球（字体 / 字号 / 色相 / 卡片透明度） ================= */
@@ -855,6 +793,7 @@
   }
   function takeControl() {
     manualControl = true;
+    writeStorage('hb_music_paused', '0');
     stopWaiting();
   }
   function retryPlayback() {
@@ -871,6 +810,7 @@
     takeControl();
     if (!hasPlaylist) return hintMusicCard();
     warmPool();   /* 同上：点播放/暂停时封面立即可用 */
+    writeStorage('hb_music_paused', audio.paused ? '0' : '1');
     if (audio.paused) play(); else pause();
   }
 
@@ -1030,7 +970,7 @@
        用户只要先动手（点播放/切歌/点页面），走的仍是带用户手势的路径，不受影响。 */
     var autoStarted = false;
     function tryAutoplay() {
-      if (autoStarted || manualControl) return;
+      if (autoStarted || manualControl || document.hidden || saveData() || readStorage('hb_music_paused') === '1') return;
       autoStarted = true;
       loadTrack(startIndex, false);
       var ap = audio.play();

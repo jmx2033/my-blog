@@ -261,3 +261,9 @@ hasCJKLanguage = true   # 中文按「字」计数（否则整段中文只算 1 
   weight = 7
   [menu.main.params]
     icon = 'link'
+
+# 原始封面保留在工作区；发布只使用已生成的 WebP。
+[[module.mounts]]
+  source = 'static'
+  target = 'static'
+  files = ['! images/bg6.png']

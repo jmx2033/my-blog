@@ -76,6 +76,14 @@ def check(root):
     home = pages[root / "index.html"]
     for url in links:
         assert urlsplit(url).path in home.text, ("article missing from home", url)
+    search = next(a for _, a in home.tags if a.get("id") == "searchPanel")
+    import json
+    index_path = root / search["data-index"].lstrip("/")
+    index = json.loads(index_path.read_text("utf8"))
+    assert sha256(index_path.read_bytes()).hexdigest() in index_path.name, "Search fingerprint"
+    assert {p["url"] for p in index} == {urlsplit(url).path for url in links}, "Search index coverage"
+    assert all(p["content"] and p["title"] for p in index), "Search content missing"
+    assert not (root / "images/bg6.png").exists(), "Unreferenced source image published"
     preloads = [a for t, a in home.tags if t == "link" and a.get("rel") == "preload" and a.get("as") == "image"]
     cover = next(a for _, a in home.tags if a.get("class") == "site-cover-bg")
     assert len(preloads) == 2 and all(a["href"] in cover["style"] for a in preloads), "Cover mapping mismatch"
