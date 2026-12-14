@@ -21,6 +21,11 @@ jobs:
       - name: 拉取仓库
         uses: actions/checkout@v4
 
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: 安装 Hugo（与本地同版本 0.168.0 extended）
         uses: peaceiris/actions-hugo@v3
         with:
@@ -35,13 +40,8 @@ jobs:
       - name: 检查生成页面、链接、资源与 SEO
         run: python -I -B tests/site.py public
 
-      - name: 检查关键产物（缓存头 / robots / 指纹资源）
-        run: |
-          test -f public/_headers   || { echo "::error::缺少 public/_headers，长缓存策略不会生效"; exit 1; }
-          test -f public/robots.txt || { echo "::error::缺少 public/robots.txt"; exit 1; }
-          ls public/css public/js
-          grep -q 'Cache-Control: public, max-age=31536000' public/_headers \
-            || { echo "::error::_headers 里没有长缓存规则"; exit 1; }
+      - name: 检查交互回归
+        run: node tests/interaction.cjs public
 
       - name: 上传到 Cloudflare Pages
         uses: cloudflare/wrangler-action@v3

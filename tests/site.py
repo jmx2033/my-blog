@@ -36,6 +36,7 @@ def check(root):
     large = [(str(p.relative_to(root)), p.stat().st_size) for p in files if p.stat().st_size > 25 * 1024 * 1024]
     assert not large, ("files exceed deployment limit", large)
     assert (root / "_headers").is_file() and (root / "robots.txt").is_file(), "Missing deployment controls"
+    assert "Cache-Control: public, max-age=31536000" in (root / "_headers").read_text("utf8"), "Missing long-lived asset cache rule"
     pages = {p: Page(p) for p in root.rglob("*.html")}
     assert pages, "No HTML pages"
     sitemap = ET.parse(root / "sitemap.xml")
@@ -82,8 +83,11 @@ def check(root):
             headings = sum(tag in ("h2", "h3") and bool(a.get("id")) for tag, a in page.tags)
             if headings >= 3:
                 assert "articleTOC" in page.ids, (name, "missing TOC")
-    assets = list((root / "css").glob("*.css")) + list((root / "js").glob("*.js"))
-    assert assets, "No bundled assets"
+    css_assets = list((root / "css").glob("*.css"))
+    js_assets = list((root / "js").glob("*.js"))
+    assert css_assets, "No CSS bundle"
+    assert js_assets, "No JS bundle"
+    assets = css_assets + js_assets
     for asset in assets:
         digest = sha256(asset.read_bytes()).hexdigest()
         assert digest in asset.name, (asset.name, "fingerprint mismatch")

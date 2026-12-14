@@ -24,24 +24,17 @@ set "CLOUDFLARE_API_TOKEN=%CFTOKEN%"
 set "CLOUDFLARE_ACCOUNT_ID=%ACCOUNT%"
 set "WRANGLER_SEND_METRICS=false"
 
-echo [1/4] 构建站点...
+echo [1/3] 构建站点...
 "%HUGO%" --cleanDestinationDir --noBuildLock --quiet
 if errorlevel 1 goto fail
 
-rem 构建产物自检：_headers 负责浏览器长缓存，缺了就等于白优化；robots 影响收录
-if not exist "public\_headers" goto missing
-if not exist "public/robots.txt" goto missing
-
-echo [2/4] 检查页面、链接、SEO 与 RSS...
+echo [2/3] 检查站点和交互回归...
 python -I -B tests\site.py public
 if errorlevel 1 goto invalid
+"%NODE%" tests\interaction.cjs public
+if errorlevel 1 goto invalid
 
-echo [3/4] 检查有没有超过 25MB 的文件...
-set "BIGFILE="
-for /r "public" %%F in (*.*) do @if not "%%~zF"=="" if %%~zF GTR 26214400 set "BIGFILE=%%~nxF"
-if defined BIGFILE goto toobig
-
-echo [4/4] 上传到 Cloudflare Pages...
+echo [3/3] 上传到 Cloudflare Pages...
 chcp 65001 >nul
 "%NODE%" "%WRANGLER%" pages deploy public --project-name=%PROJ% --branch=main --commit-dirty=true
 set "DEPLOY_RC=%ERRORLEVEL%"
@@ -70,28 +63,8 @@ echo.
 pause
 exit /b 1
 
-:toobig
-echo.
-echo [错误] 下面这个文件超过了 Cloudflare 的 25MB 单文件上限：
-echo   %BIGFILE%
-echo.
-echo 最常见的原因：public 里混进了自己打的压缩包（比如 blog.zip）。
-echo 删掉它，或者把它移到项目根目录，然后重新双击本脚本。
-echo.
-pause
-exit /b 1
-
 :invalid
 echo [错误] 站点自动检查未通过，请检查 Python 输出。
-echo.
-pause
-exit /b 1
-
-:missing
-echo.
-echo [错误] 构建产物里缺少 _headers 或 robots.txt。
-echo 这两个文件放在 static/ 目录下，Hugo 会原样复制进 public/。
-echo 检查它们是否被误删或改名，再重新双击本脚本。
 echo.
 pause
 exit /b 1
